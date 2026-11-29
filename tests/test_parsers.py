@@ -79,6 +79,42 @@ class TestPokemonCenter:
         assert r.in_stock is None
         assert r.error is not None
 
+    def test_stub_first_node_skipped(self):
+        # A stub Product block (no offers) before the real listing: the
+        # parser must skip the stub and return the real listing — it used
+        # to return in_stock=None with "availability missing" on the stub,
+        # even though the real data was on the same page. Same class of
+        # fix as the Costco (Nov 17) and Amazon (Nov 26) parsers.
+        r = check(self.cls, "pokemoncenter_stub_first_node.html")
+        assert r.in_stock is True
+        assert r.price == "59.99"
+        assert r.error is None
+
+    def test_all_stub_nodes_report_no_signal(self):
+        # Stub-only page: Product ld+json is present but carries no
+        # stock/price signal — that must be distinguishable from a page
+        # with no Product ld+json at all.
+        html = ('<script type="application/ld+json">'
+                '{"@type": "Product", "name": "Stub"}'
+                '</script>')
+        r = make_scraper(self.cls, html).check(PRODUCT)
+        assert r.in_stock is None
+        assert r.error is not None
+        assert "no stock/price signal" in r.error
+
+    def test_price_without_availability_still_reports_missing(self):
+        # A node with a price but no availability keeps the old behavior:
+        # it is a real signal (price present), not a stub, so it returns
+        # with the "availability missing" error instead of being skipped.
+        html = ('<script type="application/ld+json">'
+                '{"@type": "Product", "name": "Test Product", '
+                '"offers": {"@type": "Offer", "price": "59.99"}}'
+                '</script>')
+        r = make_scraper(self.cls, html).check(PRODUCT)
+        assert r.in_stock is None
+        assert r.price == "59.99"
+        assert r.error is not None and "availability missing" in r.error
+
 
 # --------------------------------------------------------------------- walmart
 class TestWalmart:

@@ -31,10 +31,22 @@ class PokemonCenterScraper(BaseScraper):
         html = resp.text
         if self._looks_like_botwall(html):
             return ProductResult(self.retailer, name, url, sku, error="bot-challenge page served")
+        saw_product = False
         for node in self._product_nodes(html):
+            saw_product = True
             offers = self._first_offer(node.get("offers"))
             in_stock = self._availability_to_bool(offers.get("availability"))
             price = offers.get("price")
+            if in_stock is None and not price:
+                # A page can carry several Product blocks (e.g. a stub for
+                # a related item) before the real one — don't let an empty
+                # first node mask the listing's actual data. Costco's and
+                # Amazon's parsers already skip signal-less nodes the same
+                # way (Nov 17 / Nov 26); Pokémon Center was the last
+                # ld+json parser returning on the first node
+                # unconditionally, which reported "availability missing"
+                # even when the real listing was on the same page.
+                continue
             image = node.get("image")
             if isinstance(image, list):
                 image = image[0] if image else None
@@ -53,6 +65,9 @@ class PokemonCenterScraper(BaseScraper):
                 price=str(price) if price else None,
                 image_url=image_url,
             )
+        if saw_product:
+            return ProductResult(self.retailer, name, url, sku,
+                                 error="Product ld+json present but no stock/price signal")
         return ProductResult(self.retailer, name, url, sku,
                              error="no Product ld+json block found")
 
