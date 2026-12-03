@@ -137,6 +137,35 @@ class TestWalmart:
         assert r.in_stock is False
         assert r.price == "186.77"
 
+    def test_stub_first_node_skipped_in_ld_json(self):
+        # A stub Product block (no offers) before the real listing must
+        # not mask the listing's data — the parser used to return on the
+        # first Product node unconditionally, so a stub first meant an
+        # UNKNOWN result even when the real data was on the same page.
+        # Same class of fix as Costco (Nov 17), Amazon (Nov 26), and
+        # Pokémon Center (Nov 29); Walmart was the last one left.
+        r = check(self.cls, "walmart_stub_first_node.html")
+        assert r.in_stock is False
+        assert r.price == "186.77"
+        assert r.error is None
+
+    def test_stub_first_node_skipped_on_walmart_ca(self):
+        # CA subclass inherits _from_ld_json(): same skip, own retailer tag.
+        scraper = make_scraper(SCRAPERS["walmart_ca"],
+                               load("walmart_stub_first_node.html"))
+        r = scraper.check(dict(PRODUCT, retailer="walmart_ca"))
+        assert r.in_stock is False
+        assert r.price == "186.77"
+        assert r.retailer == "walmart_ca"
+
+    def test_all_stub_product_nodes_report_no_signal(self):
+        html = ('<script type="application/ld+json">'
+                '{"@type": "Product", "name": "Stub"}'
+                '</script>')
+        r = make_scraper(self.cls, html).check(PRODUCT)
+        assert r.in_stock is None
+        assert r.error is not None and "no stock/price signal" in r.error
+
     def test_botwall_perimeterx(self):
         r = check(self.cls, "walmart_botwall.html")
         assert r.in_stock is None
