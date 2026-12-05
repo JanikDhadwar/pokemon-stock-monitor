@@ -350,6 +350,38 @@ class TestAmazon:
         assert r.price is None
         assert r.error is not None
 
+    def test_price_only_node_skipped_for_real_listing(self):
+        # A Product node carrying a price but no availability ahead of the
+        # real listing: the price alone is not a stock signal (it can be
+        # a carousel item's price), so the parser must skip it and return
+        # the real listing — not a bare success with in_stock=None.
+        html = ('<script type="application/ld+json">'
+                '{"@type": "Product", "name": "Related", '
+                '"offers": {"price": "9.99"}}'
+                '</script>'
+                '<script type="application/ld+json">'
+                '{"@type": "Product", "name": "Real", "offers": '
+                '{"price": "269.31", "availability": '
+                '"https://schema.org/InStock"}}'
+                '</script>')
+        r = make_scraper(self.cls, html).check(PRODUCT)
+        assert r.in_stock is True
+        assert r.price == "269.31"
+        assert r.error is None
+
+    def test_price_only_page_reports_no_signal_not_stranger_price(self):
+        # The only Product node has a price but no availability, and the
+        # page has no #availability span either: the stranger's price
+        # must not leak into the result at all.
+        html = ('<script type="application/ld+json">'
+                '{"@type": "Product", "name": "Listing", '
+                '"offers": {"price": "199.99"}}'
+                '</script>')
+        r = make_scraper(self.cls, html).check(PRODUCT)
+        assert r.in_stock is None
+        assert r.price is None
+        assert r.error is not None and "no stock signal" in r.error
+
 
 # ------------------------------------------------- never raises, all scrapers
 @pytest.mark.parametrize("retailer,cls", sorted(SCRAPERS.items()))

@@ -48,19 +48,19 @@ class AmazonScraper(BaseScraper):
             offers = self._first_offer(node.get("offers"))
             in_stock = self._availability_to_bool(offers.get("availability"))
             price = offers.get("price")
-            if in_stock is None and not price:
-                # A page can carry several Product blocks (e.g. a stub for
-                # a related item) before the real one — don't let an empty
-                # first node mask the listing's actual data. The old code
-                # fell back to the page-wide displayPrice blob here, so a
-                # stub node could return a stranger's price (a carousel
-                # item's $9.99) with in_stock=None and no error — which
-                # handle_result() treats as a success: it clears the fail
-                # streak, overwrites last-known-good state, and can even
-                # fire a bogus price-drop alert. Costco's parser skips
-                # signal-less nodes the same way (Nov 17); Amazon now does
-                # too, and only consults displayPrice for a node that
-                # already carries a real signal.
+            if in_stock is None:
+                # A price without availability is not a stock signal: the
+                # price can belong to a carousel/related item (the Nov 26
+                # stub fix), so a price-only node must not end the search
+                # — keep looking at later nodes and the #availability span
+                # below. Returning it as a bare "success" (in_stock=None,
+                # no error) would clear the fail streak, overwrite
+                # last-known-good state with in_stock=None (which then
+                # disqualifies the URL from future outage alerts), and
+                # could fire a bogus price-drop alert on unknown stock.
+                # Costco/Walmart/Pokémon Center all treat a price without
+                # availability as an error; Amazon was the last parser
+                # returning it as a success.
                 continue
             if not price:
                 price = self._display_price(html)

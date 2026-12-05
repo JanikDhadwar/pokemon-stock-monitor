@@ -57,6 +57,24 @@ def test_failure_does_not_touch_last_known_good_state():
     assert state[URL]["in_stock"] is True
 
 
+def test_error_result_carrying_a_price_still_counts_as_unknown():
+    # A parser that returns in_stock=None + error but still attaches a
+    # price (e.g. Amazon's old price-without-availability shape) must be
+    # treated as a plain failure: the streak grows and the stranger's
+    # price never overwrites the last-known-good read.
+    n, state = StubNotifier(), {
+        URL: {"name": "Box", "retailer": "amazon_ca", "in_stock": True,
+              "price": "$99.99", "checked_at": "t"}}
+    priced_unknown = ProductResult(
+        retailer="amazon_ca", name="Box", url=URL, sku="S",
+        in_stock=None, price="$79.99",
+        error="availability not exposed (price present, no stock signal)")
+    handle_result(priced_unknown, state, n, baseline=False)
+    assert state[FAIL_STREAKS_KEY][URL] == 1
+    assert state[URL]["price"] == "$99.99"
+    assert state[URL]["in_stock"] is True
+
+
 def test_prune_removes_streaks_for_untracked_urls():
     state = {FAIL_STREAKS_KEY: {URL: 851, URL2: 3}}
     pruned = prune_stale_fail_streaks(state, {URL2})
