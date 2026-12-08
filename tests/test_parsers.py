@@ -102,18 +102,39 @@ class TestPokemonCenter:
         assert r.error is not None
         assert "no stock/price signal" in r.error
 
-    def test_price_without_availability_still_reports_missing(self):
-        # A node with a price but no availability keeps the old behavior:
-        # it is a real signal (price present), not a stub, so it returns
-        # with the "availability missing" error instead of being skipped.
+    def test_price_only_node_skipped_for_real_listing(self):
+        # A Product node carrying a price but no availability ahead of the
+        # real listing: the price alone is not a stock signal (it can be
+        # a carousel item's price), so the parser must skip it and return
+        # the real listing — it used to return "availability missing" on
+        # the price-only node, masking the real data on the same page.
+        # Same fix Amazon got Dec 5; Pokémon Center was the last ld+json
+        # parser still returning on a price-only node.
+        html = ('<script type="application/ld+json">'
+                '{"@type": "Product", "name": "Related", '
+                '"offers": {"price": "9.99"}}'
+                '</script>'
+                '<script type="application/ld+json">'
+                '{"@type": "Product", "name": "Real", "offers": '
+                '{"price": "59.99", "availability": '
+                '"https://schema.org/InStock"}}'
+                '</script>')
+        r = make_scraper(self.cls, html).check(PRODUCT)
+        assert r.in_stock is True
+        assert r.price == "59.99"
+        assert r.error is None
+
+    def test_price_only_page_reports_no_signal_not_stranger_price(self):
+        # The only Product node has a price but no availability: the
+        # stranger's price must not leak into the result at all.
         html = ('<script type="application/ld+json">'
                 '{"@type": "Product", "name": "Test Product", '
                 '"offers": {"@type": "Offer", "price": "59.99"}}'
                 '</script>')
         r = make_scraper(self.cls, html).check(PRODUCT)
         assert r.in_stock is None
-        assert r.price == "59.99"
-        assert r.error is not None and "availability missing" in r.error
+        assert r.price is None
+        assert r.error is not None and "no stock/price signal" in r.error
 
 
 # --------------------------------------------------------------------- walmart
@@ -164,6 +185,37 @@ class TestWalmart:
                 '</script>')
         r = make_scraper(self.cls, html).check(PRODUCT)
         assert r.in_stock is None
+        assert r.error is not None and "no stock/price signal" in r.error
+
+    def test_price_only_node_skipped_for_real_listing(self):
+        # A price-only Product node ahead of the real listing must not
+        # mask it: the price can belong to a carousel/related item, so
+        # the parser skips availability-less nodes and returns the real
+        # listing. Same fix Amazon got Dec 5.
+        html = ('<script type="application/ld+json">'
+                '{"@type": "Product", "name": "Related", '
+                '"offers": {"price": "9.99"}}'
+                '</script>'
+                '<script type="application/ld+json">'
+                '{"@type": "Product", "name": "Real", "offers": '
+                '{"price": "186.77", "availability": '
+                '"https://schema.org/OutOfStock"}}'
+                '</script>')
+        r = make_scraper(self.cls, html).check(PRODUCT)
+        assert r.in_stock is False
+        assert r.price == "186.77"
+        assert r.error is None
+
+    def test_price_only_page_reports_no_signal_not_stranger_price(self):
+        # The only Product node has a price but no availability: the
+        # stranger's price must not leak into the result at all.
+        html = ('<script type="application/ld+json">'
+                '{"@type": "Product", "name": "Listing", '
+                '"offers": {"price": "199.99"}}'
+                '</script>')
+        r = make_scraper(self.cls, html).check(PRODUCT)
+        assert r.in_stock is None
+        assert r.price is None
         assert r.error is not None and "no stock/price signal" in r.error
 
     def test_botwall_perimeterx(self):
@@ -259,6 +311,37 @@ class TestCostco:
                 '</script>')
         r = make_scraper(self.cls, html).check(PRODUCT)
         assert r.in_stock is None
+        assert r.error is not None and "no stock/price signal" in r.error
+
+    def test_price_only_node_skipped_for_real_listing(self):
+        # A price-only Product node ahead of the real listing must not
+        # mask it: the price can belong to a carousel/related item, so
+        # the parser skips availability-less nodes and returns the real
+        # listing. Same fix Amazon got Dec 5.
+        html = ('<script type="application/ld+json">'
+                '{"@type": "Product", "name": "Related", '
+                '"offers": {"price": "9.99"}}'
+                '</script>'
+                '<script type="application/ld+json">'
+                '{"@type": "Product", "name": "Real", "offers": '
+                '{"price": "39.99", "availability": '
+                '"https://schema.org/InStock"}}'
+                '</script>')
+        r = make_scraper(self.cls, html).check(PRODUCT)
+        assert r.in_stock is True
+        assert r.price == "39.99"
+        assert r.error is None
+
+    def test_price_only_page_reports_no_signal_not_stranger_price(self):
+        # The only Product node has a price but no availability: the
+        # stranger's price must not leak into the result at all.
+        html = ('<script type="application/ld+json">'
+                '{"@type": "Product", "name": "Listing", '
+                '"offers": {"price": "199.99"}}'
+                '</script>')
+        r = make_scraper(self.cls, html).check(PRODUCT)
+        assert r.in_stock is None
+        assert r.price is None
         assert r.error is not None and "no stock/price signal" in r.error
 
 

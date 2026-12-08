@@ -1,38 +1,42 @@
-# Test Results — status snapshot 2026-12-05
+# Test Results — status snapshot 2026-12-08
 
-**Scope note:** the per-retailer table below is current as of 2026-12-05
-(~00:25 MST). It is derived from the hosted check job's live state
+**Scope note:** the per-retailer table below is current as of 2026-12-08
+(~00:05 MST). It is derived from the hosted check job's live state
 (`state.json` fail streaks and last-good reads, `alerts.log`, and the
 `pokestock-monitor-check` cron running every 5 min), not from a fresh
 hand-run scrape. The original 2026-10-02 live verification is preserved
 below as history — its "Amazon works" line is **no longer true** (see
 Amazon US row).
 
-**This pass:** 112/112 tests green (was 109; +3 new). One fix — Amazon's
-ld+json path returned a bare "success" (in_stock=None, no error) when a
-Product node carried a price but no availability; a price without
-availability is not a stock signal, so those nodes are now skipped and
-the parser keeps looking at later nodes and the #availability span
-fallback. Amazon was the last parser with this hole (Costco, Walmart,
-and Pokémon Center already treat it as an error/unknown); see commit.
+**This pass:** 117/117 tests green (was 112; +5 new). One fix — the
+Dec 5 Amazon fix (skip ld+json Product nodes carrying a price but no
+availability) had only landed on Amazon: Pokémon Center, Walmart, and
+Costco still returned on the first price-only node with an
+"availability missing/not found/not exposed" error, so a related
+item's price-only block ahead of the real listing masked the listing's
+actual stock data on the same page. All three parsers now skip
+availability-less nodes like Amazon does and keep looking; a page
+whose nodes are all price-only now reports "no stock/price signal"
+without leaking the stranger's price. Also corrects the Dec 5 note
+below: a price-only masking gap did remain on the other three parsers.
 
-## Per-retailer status — 2026-12-05 (12 verified products + 1 skipped placeholder, datacenter IP, zero proxies)
+## Per-retailer status — 2026-12-08 (12 verified products + 1 skipped placeholder, datacenter IP, zero proxies)
 
 | Retailer | Result | Detail |
 |---|---|---|
-| Pokémon Center (2 products) | ❌ **Blocked** | Still CloudFront-blocked; 14,067–14,068 consecutive failed hosted passes. Unchanged since Oct 2 — residential proxies still required before this retailer works at all. |
-| Walmart US + CA (4 products) | ❌ **Blocked** | Still PerimeterX/challenge-walled; 14,050–14,064 consecutive failed hosted passes. Parsers remain untested against a real page. |
-| Costco US (2 products) | ✅ **Live, still 429-flapping** | Both mini tins live this pass (OutOfStock / $39.99, last good Dec 5 07:02 UTC); 429s still come and go, as ever since Nov 5. |
+| Pokémon Center (2 products) | ❌ **Blocked** | Still CloudFront-blocked; 14,934–14,935 consecutive failed hosted passes. Unchanged since Oct 2 — residential proxies still required before this retailer works at all. |
+| Walmart US + CA (4 products) | ❌ **Blocked** | Still PerimeterX/challenge-walled; 14,915–14,931 consecutive failed hosted passes. Parsers remain untested against a real page. |
+| Costco US (2 products) | ✅ **Live, still 429-flapping** | Both mini tins live this pass (OutOfStock / $39.99, last good Dec 8 06:32–06:47 UTC); 429s still come and go, as ever since Nov 5 (current streaks 3/6). |
 | Costco CA (placeholder) | ⏭️ **Skipped since Nov 2** | The `https://www.costco.ca/` homepage placeholder (`verified: false`) is no longer fetched each pass — its junk fail streak is gone from `state.json`. Still needs a real costco.ca `/p/` product URL before it tracks anything. |
-| Amazon US (2 products) | ⚠️ **Both dark** | GO ETB last live **$213.99** (Nov 10 05:12 UTC); fail streak now 6,696. Paldean Fates **still bot-walled since ~Oct 23**: streak 11,804; last real data Oct 23 ($528.98). Outage alerts already sent (Nov 11 / Oct 24); nothing new owed. |
-| Amazon CA (2 products) | ✅ **Both live again** | Perfect Order **recovered Dec 4 00:23 UTC** (retailer_recovered alert sent) after the Dec 1 outage alert; now in stock **$130.64** (checked Dec 5 06:23 UTC). Ascended Heroes in stock **$249.64** (checked Dec 5 06:53 UTC). Both flapped CAPTCHA repeatedly through Dec 4 (streaks up to 33) — known per-listing flap, far below the 288 outage threshold. Last Discord alert overall was Dec 4 00:23 UTC (Perfect Order recovery). |
+| Amazon US (2 products) | ⚠️ **Both dark** | GO ETB last live **$213.99** (Nov 10 05:12 UTC); fail streak now 7,561. Paldean Fates **still bot-walled since ~Oct 23**: streak 12,669; last real data Oct 23 ($528.98). Outage alerts already sent (Nov 11 / Oct 24); nothing new owed. |
+| Amazon CA (2 products) | ✅ **Both live** | Perfect Order in stock **$130.64** (checked Dec 8 07:03 UTC). Ascended Heroes in stock **$231.35** (checked Dec 8 07:03 UTC) — down from $248.98, still above its $219.89 alerted floor, so correctly no price-drop alert. Both keep flapping CAPTCHA between live reads (known per-listing flap, far below the 288 outage threshold). Last Discord alert overall was Dec 4 00:23 UTC (Perfect Order recovery). |
 
-## Honest bottom line — 2026-12-05
+## Honest bottom line — 2026-12-08
 
-- **Costco US and Amazon CA are returning real data right now** — Costco both mini tins OutOfStock / $39.99, Amazon CA both ETBs in stock ($130.64 / $249.64). Amazon US is dark, and Pokémon Center / Walmart remain fully blocked as ever.
+- **Costco US and Amazon CA are returning real data right now** — Costco both mini tins OutOfStock / $39.99, Amazon CA both ETBs in stock ($130.64 / $231.35). Amazon US is dark, and Pokémon Center / Walmart remain fully blocked as ever.
 - **Pokémon Center — the most important retailer for this use case — is still completely blocked** from datacenter IPs. The #1 upgrade that matters is still residential/rotating proxies, not more code.
-- **The hosted check job itself is healthy: `pokestock-monitor-check` succeeding every 5 min, zero consecutive failures, last run 00:03:55 MST today, `state.json` written 07:03 UTC today.**
-- **Known remaining parser gap, now closed:** a Product node with a price but no availability used to return as a bare success on Amazon (in_stock=None, no error) — it would clear the fail streak, overwrite last-known-good state with in_stock=None (disqualifying the URL from future outage alerts), and could fire a bogus price-drop alert. Amazon's parser now skips availability-less nodes like the others. No open stub/price-only gaps remain.
+- **The hosted check job itself is healthy: `pokestock-monitor-check` succeeding every 5 min, zero consecutive failures, last run 00:03 MST today, `state.json` written 07:03 UTC today.**
+- **Known remaining parser gap, now closed:** a price-only Product node ahead of the real listing used to end the search on Pokémon Center, Walmart, and Costco (returned an "availability missing/not found/not exposed" error carrying the stranger's price) even when the real listing's availability was on the same page. All three parsers now skip availability-less nodes like Amazon (Dec 5) and keep looking; a page with only price-only nodes reports "no stock/price signal" with no leaked price. No open stub/price-only gaps remain.
 
 ---
 
@@ -70,6 +74,44 @@ and Pokémon Center already treat it as an error/unknown); see commit.
 - **Test suite**: 109/109 passing (106 existing + 3 new).
 
 ---
+
+## Live behavior — 2026-12-08 (upkeep pass)
+
+- **Hosted check job** (`pokestock-monitor-check`, every 5 min) healthy:
+  enabled, 0 consecutive failures, last run Dec 8 00:03 MST succeeded.
+  `state.json` fresh (Amazon CA entries checked 07:03 UTC, Costco
+  06:32–06:47 UTC).
+- **Amazon CA both live, prices bouncing as usual**: Perfect Order
+  **$130.64**, Ascended Heroes **$231.35** on the 00:05 MST Dec 8
+  dry-run (Ascended down from $248.98, still above its $219.89
+  already-alerted floor, so correctly no alert). Both keep flapping
+  CAPTCHA between live reads — known per-listing flap, far below the
+  288 outage threshold. Last Discord alert remains Dec 4 00:23 UTC
+  (Perfect Order recovery).
+- **Amazon US still dark**: GO ETB streak 7,561 (last live Nov 10
+  $213.99), Paldean Fates 12,669 (last live Oct 23 $528.98). Outage
+  alerts already sent; nothing new owed.
+- **Costco US still 429-flapping since Nov 5** but both mini tins live
+  OutOfStock / $39.99 on the last good reads. Pokémon Center / Walmart
+  blocks unchanged (expected, no proxies).
+- **Improvement this pass (parser robustness)**: the Dec 5 Amazon fix —
+  skip ld+json Product nodes with a price but no availability — had
+  only landed on Amazon. Pokémon Center, Walmart, and Costco still
+  returned on the first price-only node with an "availability
+  missing/not found/not exposed" error, so a related item's price-only
+  block ahead of the real listing masked the listing's actual stock
+  data on the same page (and the Dec 5 note's "no open stub/price-only
+  gaps remain" was wrong for these three). All three parsers now skip
+  availability-less nodes and keep looking, like Amazon; a page whose
+  nodes are all price-only now reports "no stock/price signal" with no
+  leaked stranger's price. New tests in `tests/test_parsers.py` (6
+  tests: price-only node skipped for the real listing + price-only page
+  reports no signal, per retailer; the old PC test that locked in the
+  return-on-price-only behavior is replaced). Verified end-to-end with
+  a `--once --dry-run` in a temp copy (13 products, no alerts, Amazon
+  CA live this pass at $130.64 / $231.35 — Costco was 429-flapping at
+  that moment, so the new path itself is covered by the unit tests).
+- **Test suite**: 117/117 passing (112 existing + 5 new).
 
 ## Live behavior — 2026-12-05 (upkeep pass)
 

@@ -84,20 +84,19 @@ class WalmartScraper(BaseScraper):
             offers = self._first_offer(node.get("offers"))
             in_stock = self._availability_to_bool(offers.get("availability"))
             price = offers.get("price")
-            if in_stock is None and not price:
-                # A page can carry several Product blocks (e.g. a stub for
-                # a related item) before the real one — don't let an empty
-                # first node mask the listing's actual data. Costco, Amazon,
-                # and Pokémon Center already skip signal-less nodes the
-                # same way (Nov 17 / Nov 26 / Nov 29); Walmart was the
-                # last ld+json parser returning on the first node
-                # unconditionally, which reported "availability not found"
-                # even when the real listing was on the same page.
+            if in_stock is None:
+                # A price without availability is not a stock signal: the
+                # price can belong to a carousel/related item, so a
+                # price-only node must not end the search — keep looking
+                # at later nodes. Amazon's parser already skips
+                # availability-less nodes the same way (Dec 5); Walmart
+                # used to return here with "availability not found",
+                # letting a related item's price-only block mask the real
+                # listing's data on the same page.
                 continue
             return ProductResult(
                 self.retailer, name, url, sku, in_stock=in_stock,
                 price=str(price) if price else None,
-                error=None if in_stock is not None else "availability not found",
             )
         if saw_product:
             return ProductResult(self.retailer, name, url, sku,

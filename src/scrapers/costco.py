@@ -48,11 +48,15 @@ class CostcoScraper(BaseScraper):
             offers = self._first_offer(node.get("offers"))
             in_stock = self._availability_to_bool(offers.get("availability"))
             price = offers.get("price")
-            if in_stock is None and not price:
-                # A page can carry several Product blocks (e.g. a stub for
-                # a related item) before the real one — don't let an empty
-                # first node mask the listing's actual data. Amazon's
-                # parser already skips signal-less nodes the same way.
+            if in_stock is None:
+                # A price without availability is not a stock signal: the
+                # price can belong to a carousel/related item, so a
+                # price-only node must not end the search — keep looking
+                # at later nodes. Amazon's parser already skips
+                # availability-less nodes the same way (Dec 5); Costco
+                # used to return here with "availability not exposed",
+                # letting a related item's price-only block mask the real
+                # listing's data on the same page.
                 continue
             image = node.get("image")
             if isinstance(image, list):
@@ -61,7 +65,6 @@ class CostcoScraper(BaseScraper):
                 self.retailer, name, url, sku, in_stock=in_stock,
                 price=str(price) if price else None,
                 image_url=image if isinstance(image, str) else None,
-                error=None if in_stock is not None else "availability not exposed (JS/bot wall likely)",
             )
         if saw_product:
             return ProductResult(self.retailer, name, url, sku,

@@ -37,15 +37,15 @@ class PokemonCenterScraper(BaseScraper):
             offers = self._first_offer(node.get("offers"))
             in_stock = self._availability_to_bool(offers.get("availability"))
             price = offers.get("price")
-            if in_stock is None and not price:
-                # A page can carry several Product blocks (e.g. a stub for
-                # a related item) before the real one — don't let an empty
-                # first node mask the listing's actual data. Costco's and
-                # Amazon's parsers already skip signal-less nodes the same
-                # way (Nov 17 / Nov 26); Pokémon Center was the last
-                # ld+json parser returning on the first node
-                # unconditionally, which reported "availability missing"
-                # even when the real listing was on the same page.
+            if in_stock is None:
+                # A price without availability is not a stock signal: the
+                # price can belong to a carousel/related item, so a
+                # price-only node must not end the search — keep looking
+                # at later nodes. Amazon's parser already skips
+                # availability-less nodes the same way (Dec 5); Pokémon
+                # Center used to return here with "availability missing",
+                # letting a related item's price-only block mask the real
+                # listing's data on the same page.
                 continue
             image = node.get("image")
             if isinstance(image, list):
@@ -53,13 +53,6 @@ class PokemonCenterScraper(BaseScraper):
             if isinstance(image, dict):
                 image = image.get("url")
             image_url = image if isinstance(image, str) else None
-            if in_stock is None:
-                return ProductResult(
-                    self.retailer, name, url, sku,
-                    price=str(price) if price else None,
-                    image_url=image_url,
-                    error="Product ld+json found but availability missing",
-                )
             return ProductResult(
                 self.retailer, name, url, sku, in_stock=in_stock,
                 price=str(price) if price else None,
