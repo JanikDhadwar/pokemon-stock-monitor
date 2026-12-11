@@ -157,13 +157,41 @@ class BaseScraper(abc.ABC):
                 if isinstance(node, dict) and node.get("@type") == "Product":
                     yield node
 
-    @staticmethod
-    def _first_offer(offers) -> dict:
+    @classmethod
+    def _best_offer(cls, offers) -> dict:
+        """Pick the offer that best represents buyability from ld+json.
+
+        ``offers`` is a single Offer dict, a list of Offers (one per
+        seller — marketplace listings on Amazon/Walmart), or an
+        AggregateOffer wrapping its own ``offers`` list plus a
+        ``lowPrice``. Taking the first list entry unconditionally (the
+        old behavior) let a price-only or out-of-stock first seller mask
+        an in-stock seller later in the same node — the multi-offer
+        version of the stub/price-only-node masking fixed Dec 5–8.
+        Preference: first in-stock offer, else first offer with known
+        availability, else {} (no stock signal — callers skip the node
+        rather than leaking a stranger's price).
+        """
         if isinstance(offers, dict):
-            return offers
-        if isinstance(offers, list) and offers:
-            return offers[0] if isinstance(offers[0], dict) else {}
-        return {}
+            nested = offers.get("offers")
+            if isinstance(nested, (dict, list)):
+                best = cls._best_offer(nested)
+                if best and not best.get("price") and offers.get("lowPrice"):
+                    best = {**best, "price": offers["lowPrice"]}
+                return best
+            candidates = [offers]
+        elif isinstance(offers, list):
+            candidates = [o for o in offers if isinstance(o, dict)]
+        else:
+            return {}
+        known = None
+        for offer in candidates:
+            in_stock = cls._availability_to_bool(offer.get("availability"))
+            if in_stock is True:
+                return offer
+            if in_stock is False and known is None:
+                known = offer
+        return known or {}
 
     @staticmethod
     def _availability_to_bool(availability) -> Optional[bool]:

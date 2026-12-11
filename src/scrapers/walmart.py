@@ -81,7 +81,7 @@ class WalmartScraper(BaseScraper):
         saw_product = False
         for node in self._product_nodes(html):
             saw_product = True
-            offers = self._first_offer(node.get("offers"))
+            offers = self._best_offer(node.get("offers"))
             in_stock = self._availability_to_bool(offers.get("availability"))
             price = offers.get("price")
             if in_stock is None:

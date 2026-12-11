@@ -466,6 +466,86 @@ class TestAmazon:
         assert r.error is not None and "no stock signal" in r.error
 
 
+# ------------------------------------------- multi-offer nodes, all ld+json
+# A Product node whose ``offers`` is a list (one entry per seller) used to
+# be read as offers[0] only: a price-only or out-of-stock first seller
+# masked an in-stock seller later in the same node, even though the
+# Dec 5–8 fixes already skip whole price-only *nodes*. _best_offer now
+# prefers the first in-stock offer, then the first known-availability one.
+LD_PARSERS = ["amazon", "costco", "pokemoncenter", "walmart"]
+
+
+def _ld_page(offers_json: str) -> str:
+    return ('<script type="application/ld+json">'
+            '{"@type": "Product", "name": "Listing", "offers": '
+            + offers_json + '}</script>')
+
+
+@pytest.mark.parametrize("retailer", LD_PARSERS)
+def test_price_only_first_offer_does_not_mask_in_stock_offer(retailer):
+    html = _ld_page(
+        '[{"@type": "Offer", "price": "9.99"},'
+        ' {"@type": "Offer", "price": "59.99",'
+        '  "availability": "https://schema.org/InStock"}]')
+    r = make_scraper(SCRAPERS[retailer], html).check(PRODUCT)
+    assert r.in_stock is True
+    assert r.price == "59.99"
+    assert r.error is None
+
+
+@pytest.mark.parametrize("retailer", LD_PARSERS)
+def test_out_of_stock_first_offer_does_not_mask_in_stock_offer(retailer):
+    html = _ld_page(
+        '[{"@type": "Offer", "price": "49.99",'
+        '  "availability": "https://schema.org/OutOfStock"},'
+        ' {"@type": "Offer", "price": "59.99",'
+        '  "availability": "https://schema.org/InStock"}]')
+    r = make_scraper(SCRAPERS[retailer], html).check(PRODUCT)
+    assert r.in_stock is True
+    assert r.price == "59.99"
+    assert r.error is None
+
+
+@pytest.mark.parametrize("retailer", LD_PARSERS)
+def test_all_offers_out_of_stock_reports_first(retailer):
+    html = _ld_page(
+        '[{"@type": "Offer", "price": "49.99",'
+        '  "availability": "https://schema.org/OutOfStock"},'
+        ' {"@type": "Offer", "price": "59.99",'
+        '  "availability": "https://schema.org/OutOfStock"}]')
+    r = make_scraper(SCRAPERS[retailer], html).check(PRODUCT)
+    assert r.in_stock is False
+    assert r.price == "49.99"
+    assert r.error is None
+
+
+@pytest.mark.parametrize("retailer", LD_PARSERS)
+def test_all_price_only_offers_report_no_signal(retailer):
+    html = _ld_page(
+        '[{"@type": "Offer", "price": "9.99"},'
+        ' {"@type": "Offer", "price": "59.99"}]')
+    r = make_scraper(SCRAPERS[retailer], html).check(PRODUCT)
+    assert r.in_stock is None
+    assert r.price is None
+    assert r.error is not None
+
+
+@pytest.mark.parametrize("retailer", LD_PARSERS)
+def test_aggregate_offer_nested_offers_and_low_price(retailer):
+    # AggregateOffer wraps the seller list; the in-stock seller carries
+    # no price of its own, so the aggregate lowPrice fills in.
+    html = _ld_page(
+        '{"@type": "AggregateOffer", "lowPrice": "54.99", "offers": ['
+        ' {"@type": "Offer", "price": "49.99",'
+        '  "availability": "https://schema.org/OutOfStock"},'
+        ' {"@type": "Offer",'
+        '  "availability": "https://schema.org/InStock"}]}')
+    r = make_scraper(SCRAPERS[retailer], html).check(PRODUCT)
+    assert r.in_stock is True
+    assert r.price == "54.99"
+    assert r.error is None
+
+
 # ------------------------------------------------- never raises, all scrapers
 @pytest.mark.parametrize("retailer,cls", sorted(SCRAPERS.items()))
 def test_request_failure_never_raises(retailer, cls):
