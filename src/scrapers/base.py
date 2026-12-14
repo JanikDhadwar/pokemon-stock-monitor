@@ -193,17 +193,33 @@ class BaseScraper(abc.ABC):
                 known = offer
         return known or {}
 
-    @staticmethod
-    def _availability_to_bool(availability) -> Optional[bool]:
+    # schema.org ItemAvailability values, normalized (see below).
+    # Orderable in some form counts as in stock — a pre-order / back-order /
+    # online-only listing is a buy opportunity worth the same ping as
+    # InStock, matching the long-standing PreOrder/LimitedAvailability call.
+    _AVAILABILITY_TRUE = (
+        "instock", "onlineonly", "limitedavailability", "instoreonly",
+        "preorder", "presale", "backorder",
+    )
+    _AVAILABILITY_FALSE = ("outofstock", "soldout", "discontinued")
+
+    @classmethod
+    def _availability_to_bool(cls, availability) -> Optional[bool]:
         if not availability:
             return None
-        a = str(availability).lower()
-        if "instock" in a:
-            return True
-        if "outofstock" in a:
+        # Normalize separators/casing so every spelling retailers emit
+        # matches: "https://schema.org/InStock", "In Stock", "in_stock".
+        # Previously only the exact CamelCase enum was recognized —
+        # SoldOut / OnlineOnly / PreSale / Discontinued / BackOrder (all
+        # valid ItemAvailability values) read as "no stock signal", so a
+        # sold-out listing was skipped like a price-only stub: its fail
+        # streak grew toward a bogus outage alert and no out-of-stock
+        # baseline was ever recorded for the restock transition.
+        a = re.sub(r"[^a-z0-9]", "", str(availability).lower())
+        if any(v in a for v in cls._AVAILABILITY_FALSE):
             return False
-        if "preorder" in a or "limitedavailability" in a or "instoreonly" in a:
-            return True  # orderable in some form
+        if any(v in a for v in cls._AVAILABILITY_TRUE):
+            return True
         return None
 
     @staticmethod

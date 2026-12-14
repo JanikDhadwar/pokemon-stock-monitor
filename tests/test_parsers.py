@@ -546,6 +546,30 @@ def test_aggregate_offer_nested_offers_and_low_price(retailer):
     assert r.error is None
 
 
+# -------------------------------------- full ItemAvailability vocabulary
+# Only InStock/OutOfStock/PreOrder/LimitedAvailability/InStoreOnly used to
+# be recognized; the other valid schema.org ItemAvailability values read
+# as "no stock signal", so e.g. a SoldOut listing was skipped like a
+# price-only stub (fail streak grows, no out-of-stock baseline recorded).
+@pytest.mark.parametrize("retailer", LD_PARSERS)
+@pytest.mark.parametrize("availability,expected", [
+    ("https://schema.org/SoldOut", False),
+    ("https://schema.org/Discontinued", False),
+    ("https://schema.org/OnlineOnly", True),
+    ("https://schema.org/PreSale", True),
+    ("https://schema.org/BackOrder", True),
+    ("In Stock", True),  # spaced spelling, not just the CamelCase enum
+])
+def test_item_availability_vocabulary(retailer, availability, expected):
+    html = _ld_page(
+        '{"@type": "Offer", "price": "59.99",'
+        f' "availability": "{availability}"}}')
+    r = make_scraper(SCRAPERS[retailer], html).check(PRODUCT)
+    assert r.in_stock is expected
+    assert r.price == "59.99"
+    assert r.error is None
+
+
 # ------------------------------------------------- never raises, all scrapers
 @pytest.mark.parametrize("retailer,cls", sorted(SCRAPERS.items()))
 def test_request_failure_never_raises(retailer, cls):
