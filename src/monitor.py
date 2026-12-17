@@ -88,8 +88,41 @@ def load_state() -> dict:
     return {}
 
 
-def save_state(state: dict) -> None:
-    STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
+def save_state(state: dict, state_path: Path = None) -> None:
+    """Persist state.json atomically: temp file in the same directory,
+    fsync, then os.replace() over the old file.
+
+    state_path defaults to the module-level STATE_PATH (resolved lazily
+    so tests can monkeypatch it).
+
+    run_pass() saves after EVERY product, so this runs ~13x per pass.
+    The old write_text() truncated state.json before writing — a kill
+    (service restart, OOM, power) landing mid-write left a torn file,
+    load_state() then returned {}, and because the file still existed
+    main() set baseline=False: every live listing fired a bogus
+    "new_listing" ping and all cooldowns, fail streaks, and
+    outage-alerted flags were wiped, re-arming alerts that had already
+    fired. With replace(), a kill at any point leaves either the whole
+    old file or the whole new one, never a torn mix.
+    """
+    if state_path is None:
+        state_path = STATE_PATH
+    # Serialize first: a dumps() failure must not touch the file at all.
+    payload = json.dumps(state, indent=2)
+    tmp_path = state_path.with_name(f".{state_path.name}.{os.getpid()}.tmp")
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, state_path)
+    except BaseException:
+        # Never leave temp litter behind, and never mask the real error.
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def check_one(scraper, product: dict) -> ProductResult:

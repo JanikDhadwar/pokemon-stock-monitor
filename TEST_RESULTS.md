@@ -1,6 +1,6 @@
-# Test Results — status snapshot 2026-12-14
+# Test Results — status snapshot 2026-12-17
 
-**Scope note:** the per-retailer table below is current as of 2026-12-14
+**Scope note:** the per-retailer table below is current as of 2026-12-17
 (~00:05 MST). It is derived from the hosted check job's live state
 (`state.json` fail streaks and last-good reads, `alerts.log`, and the
 `pokestock-monitor-check` cron running every 5 min), plus a temp-copy
@@ -8,37 +8,38 @@
 is preserved below as history — its "Amazon works" line is **no longer
 true** (see Amazon US row).
 
-**This pass:** 161/161 tests green (was 137; +24 new). One fix —
-`_availability_to_bool` only recognized InStock / OutOfStock / PreOrder /
-LimitedAvailability / InStoreOnly, so the other valid schema.org
-ItemAvailability values (SoldOut, Discontinued, OnlineOnly, PreSale,
-BackOrder) read as "no stock signal": a sold-out listing was skipped
-like a price-only stub, growing its fail streak toward a bogus outage
-alert with no out-of-stock baseline recorded for the restock
-transition. The shared helper now covers the full vocabulary
-(orderable forms count as in stock, matching the PreOrder call) and
-normalizes separators/casing, so "In Stock" / "in_stock" spellings
-match too. Verified end-to-end with a `--once --dry-run` in a temp
-copy (13 products, no alerts; Costco and Amazon CA both
-429/CAPTCHA-flapping this pass, everything else blocked as below).
+**This pass:** 165/165 tests green (was 161; +4 new). One fix —
+`save_state()` used `write_text()`, which truncates `state.json` before
+writing, and `run_pass()` saves after **every** product (~13x per pass).
+A kill landing mid-write (service restart, OOM) left a torn file:
+`load_state()` returned `{}` while `main()` kept `baseline=False`
+because the file existed, so every live listing would fire a bogus
+`new_listing` ping and all cooldowns, fail streaks, and
+outage-alerted flags were wiped, re-arming alerts that already fired.
+`save_state()` now serializes first, writes a temp file in the same
+directory, fsyncs, and `os.replace()`s it over the old file — a kill
+at any point leaves the whole old file or the whole new one. Verified
+end-to-end with a `--once --dry-run` in a temp copy (13 products, no
+alerts, Costco live OutOfStock / $39.99 both tins, no temp litter,
+`state.json` valid after the pass).
 
-## Per-retailer status — 2026-12-14 (12 verified products + 1 skipped placeholder, datacenter IP, zero proxies)
+## Per-retailer status — 2026-12-17 (12 verified products + 1 skipped placeholder, datacenter IP, zero proxies)
 
 | Retailer | Result | Detail |
 |---|---|---|
-| Pokémon Center (2 products) | ❌ **Blocked** | Still CloudFront-blocked (HTTP 403 on the dry-run); 16,672–16,673 consecutive failed hosted passes. Unchanged since Oct 2 — residential proxies still required before this retailer works at all. |
-| Walmart US + CA (4 products) | ❌ **Blocked** | Still PerimeterX/challenge-walled; 16,646–16,668 consecutive failed hosted passes. Parsers remain untested against a real page. |
-| Costco US (2 products) | ✅ **Live, still 429-flapping** | Both mini tins OutOfStock / $39.99 (last good Dec 14 06:57 and 06:07 UTC); 429s on the dry-run and between live reads, as ever since Nov 5. Fail streaks 1 and 11. |
+| Pokémon Center (2 products) | ❌ **Blocked** | Still CloudFront-blocked (HTTP 403 on the dry-run); 17,538–17,539 consecutive failed hosted passes. Unchanged since Oct 2 — residential proxies still required before this retailer works at all. |
+| Walmart US + CA (4 products) | ❌ **Blocked** | Still PerimeterX/challenge-walled; 17,510–17,533 consecutive failed hosted passes. Parsers remain untested against a real page. |
+| Costco US (2 products) | ✅ **Live** | Both mini tins OutOfStock / $39.99, read live on the dry-run and at 07:02 UTC in hosted state; fail streaks cleared. The 429 flapping since Nov 5 continues between live reads, but it keeps recovering. |
 | Costco CA (placeholder) | ⏭️ **Skipped since Nov 2** | The `https://www.costco.ca/` homepage placeholder (`verified: false`) is not fetched each pass. Still needs a real costco.ca `/p/` product URL before it tracks anything. |
-| Amazon US (2 products) | ⚠️ **Both dark** | GO ETB last live **$213.99** (Nov 10 05:12 UTC); fail streak now 9,294. Paldean Fates **still bot-walled since ~Oct 23**: streak 14,401; last real data Oct 23 ($528.98). Outage alerts already sent (Nov 11 / Oct 24); nothing new owed. |
-| Amazon CA (2 products) | ⚠️ **Both CAPTCHA-flapping, recently live** | Perfect Order last live in stock **$129.95** (Dec 13 23:58 UTC), streak 85, above its $105.01 alerted floor. Ascended Heroes last live in stock **$233.69** (Dec 14 05:13 UTC), streak 22, above its $219.89 alerted floor — correctly no price-drop alerts. Known per-listing flap, below the 288 outage threshold. Last Discord alert overall was Dec 4 00:23 UTC (Perfect Order recovery). |
+| Amazon US (2 products) | ⚠️ **Both dark** | GO ETB last live **$213.99** (Nov 10 05:12 UTC); fail streak now 10,158. Paldean Fates **still bot-walled since ~Oct 23**: streak 15,265; last real data Oct 23 ($528.98). Outage alerts already sent (Nov 11 / Oct 24); nothing new owed. |
+| Amazon CA (2 products) | ⚠️ **Both CAPTCHA-walled** | Perfect Order last live in stock **$129.95** (Dec 13 23:58 UTC), streak 948 — its outage alert fired Dec 14 23:58 UTC as designed; no duplicate owed. Ascended Heroes last live in stock **$233.24** (Dec 16 11:08 UTC), streak 238 and climbing toward the 288 outage threshold (~4h of passes if it stays dark; the monitor will fire that alert itself). Both above their alerted price floors — correctly no price-drop alerts. Last Discord alert overall was the Dec 14 23:58 UTC Perfect Order outage. |
 
-## Honest bottom line — 2026-12-14
+## Honest bottom line — 2026-12-17
 
-- **Costco US and Amazon CA are the only retailers returning real data** — Costco both mini tins OutOfStock / $39.99, Amazon CA both ETBs in stock on their last live reads ($129.95 / $233.69), both currently in known 429/CAPTCHA flaps. Amazon US is dark, and Pokémon Center / Walmart remain fully blocked as ever.
+- **Costco US is the only retailer returning real data right now** — both mini tins OutOfStock / $39.99. Amazon CA is CAPTCHA-walled on both listings (Perfect Order dark since Dec 13, outage already alerted; Ascended Heroes dark since Dec 16, approaching its outage threshold), Amazon US is dark, and Pokémon Center / Walmart remain fully blocked as ever.
 - **Pokémon Center — the most important retailer for this use case — is still completely blocked** from datacenter IPs. The #1 upgrade that matters is still residential/rotating proxies, not more code.
 - **The hosted check job itself is healthy: `pokestock-monitor-check` succeeding every 5 min, zero consecutive failures, last run 00:03 MST today.**
-- **Parser gap closed this pass:** unrecognized ItemAvailability values (SoldOut, OnlineOnly, etc.) no longer read as "no stock signal" on any of the four ld+json parsers.
+- **State-write gap closed this pass:** `state.json` is now written atomically (temp file + fsync + `os.replace`), so a mid-pass kill can no longer corrupt it into bogus new-listing pings and wiped cooldowns.
 ---
 
 ## Live behavior — 2026-12-03 (upkeep pass)

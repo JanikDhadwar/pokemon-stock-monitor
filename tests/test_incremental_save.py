@@ -116,3 +116,59 @@ def test_placeholder_and_unknown_retailer_do_not_save(monkeypatch):
              save_fn=lambda s: snapshots.append(copy.deepcopy(s)))
     # Only the one real checked product saves mid-pass, plus the final save.
     assert len(snapshots) == 2
+
+
+# -- atomic save_state ---------------------------------------------------
+# run_pass saves after every product (~13x/pass). The old write_text()
+# truncated state.json before writing, so a kill mid-write left a torn
+# file: load_state() returned {} while baseline stayed False (the file
+# existed), firing bogus new_listing pings for every live listing and
+# wiping cooldowns/streaks/outage flags. save_state now writes a temp
+# file and os.replace()s it over the old one.
+
+import json
+
+import pytest
+
+from src import monitor
+
+
+def test_save_state_roundtrip_leaves_no_temp_litter(tmp_path):
+    path = tmp_path / "state.json"
+    monitor.save_state(_state(), state_path=path)
+    assert json.loads(path.read_text(encoding="utf-8")) == _state()
+    assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
+
+
+def test_save_state_overwrites_existing_file(tmp_path):
+    path = tmp_path / "state.json"
+    monitor.save_state({"old": True}, state_path=path)
+    monitor.save_state(_state(), state_path=path)
+    assert json.loads(path.read_text(encoding="utf-8")) == _state()
+
+
+def test_failed_replace_keeps_old_state_intact(tmp_path, monkeypatch):
+    path = tmp_path / "state.json"
+    monitor.save_state(_state(), state_path=path)
+    before = path.read_text(encoding="utf-8")
+
+    def boom(src, dst):
+        raise OSError("killed mid-save")
+
+    monkeypatch.setattr(monitor.os, "replace", boom)
+    with pytest.raises(OSError):
+        monitor.save_state({"new": True}, state_path=path)
+    # The previous state survives whole — no torn file for load_state()
+    # to read as {} — and the temp file is cleaned up.
+    assert path.read_text(encoding="utf-8") == before
+    assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
+
+
+def test_unserializable_state_never_touches_file(tmp_path):
+    path = tmp_path / "state.json"
+    monitor.save_state(_state(), state_path=path)
+    before = path.read_text(encoding="utf-8")
+    with pytest.raises(TypeError):
+        monitor.save_state({"bad": object()}, state_path=path)
+    assert path.read_text(encoding="utf-8") == before
+    assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
